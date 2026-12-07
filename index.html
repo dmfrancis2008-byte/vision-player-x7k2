@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Bedside Vision Player</title>
+<style>
+:root{--bg:#05070a;--panel:#0d1117;--line:#1c2430;--text:#e8edf3;--dim:#7d8895;--accent:#f0b429;--night:#8aa4ff}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",sans-serif;overflow:hidden}
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<style>
+.app{height:100%;display:grid;grid-template-columns:minmax(250px,40%) 1fr;gap:8px;padding:8px}
+@media (orientation:portrait){.app{grid-template-columns:1fr;grid-template-rows:auto 1fr}}
+.left{display:flex;flex-direction:column;justify-content:space-between;gap:8px;min-width:0}
+.clock{text-align:center;padding-top:4px}
+.time{font-family:'Helvetica Neue',-apple-system,sans-serif;font-size:clamp(44px,13vw,84px);font-weight:100;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1}
+.time small{font-size:.28em;font-weight:400;color:var(--dim);margin-left:.15em;letter-spacing:0}
+.date{margin-top:4px;color:var(--dim);font-size:13px}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mode{background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:12px;padding:12px 6px;font-size:15px;font-weight:600;cursor:pointer}
+.mode[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
+.mode[data-m="night"][aria-pressed="true"]{border-color:var(--night);color:var(--night)}
+.status{text-align:center;font-size:12px;color:var(--dim);min-height:16px;letter-spacing:.06em;text-transform:uppercase}
+.bar{height:4px;background:var(--line);border-radius:2px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent)}
+.ctrl{display:grid;grid-template-columns:1fr 64px;gap:8px}
+.go{background:var(--accent);color:#111;border:0;border-radius:12px;padding:14px;font-size:17px;font-weight:700;cursor:pointer}
+.go.night{background:var(--night)}
+.stop{background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:12px;font-size:15px;cursor:pointer}
+.right{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;position:relative;min-height:0}
+#chart,#chart>div{height:100%;width:100%}
+.fallback{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:16px;color:var(--dim);font-size:13px}
+.fallback a{color:var(--accent);font-weight:600;font-size:15px;text-decoration:none;border:1px solid var(--accent);border-radius:10px;padding:10px 16px}
+.dim .right,.dim .left{opacity:.35}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <section class="left">
+    <div class="clock">
+      <div class="time" id="time">--:--<small id="ampm"></small></div>
+      <div class="date" id="date"></div>
+    </div>
+    <div>
+      <div class="status" id="status">Ready</div>
+      <div class="bar" style="margin:6px 0 10px"><i id="prog"></i></div>
+      <div class="modes">
+        <button class="mode" data-m="morning" aria-pressed="false">Morning</button>
+        <button class="mode" data-m="night" aria-pressed="false">Night</button>
+      </div>
+      <div class="ctrl" style="margin-top:8px">
+        <button class="go" id="go">Play</button>
+        <button class="stop" id="stop" aria-label="Stop">&#9632;</button>
+      </div>
+    </div>
+  </section>
+  <section class="right">
+    <div id="chart"></div>
+    <div class="fallback" id="fallback">
+      <div>Live chart can't load inside this preview page.<br>It loads when the page is hosted outside Claude.</div>
+      <a href="https://www.tradingview.com/chart/" target="_blank" rel="noopener">Open TradingView</a>
+    </div>
+  </section>
+</div>
+<audio id="a" preload="auto" playsinline></audio>
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)};
+  var audio=$('a'),go=$('go'),stopB=$('stop'),status=$('status'),prog=$('prog');
+  var mode=(new Date().getHours()<14)?'morning':'night';
+  var queue=[],idx=0,playing=false,started=false,gapTimer=null;
+
+  /* clock */
+  function tick(){
+    var d=new Date(),h=d.getHours(),m=d.getMinutes();
+    var ap=h>=12?'PM':'AM';h=h%12||12;
+    $('time').firstChild.nodeValue=h+':'+(m<10?'0':'')+m;
+    $('ampm').textContent=ap;
+    $('date').textContent=d.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'});
+  }
+  tick();setInterval(tick,1000);
+
+  /* mode */
+  function setMode(m){
+    mode=m;
+    document.querySelectorAll('.mode').forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.m===m))});
+    go.classList.toggle('night',m==='night');
+  }
+  document.querySelectorAll('.mode').forEach(function(b){
+    b.addEventListener('click',function(){ if(started){hardStop();} setMode(b.dataset.m); });
+  });
+  setMode(mode);
+
+  /* wake lock (best effort) */
+  var lock=null;
+  function keepAwake(){try{if(navigator.wakeLock){navigator.wakeLock.request('screen').then(function(l){lock=l}).catch(function(){})}}catch(e){}}
+
+  /* sequence */
+  function build(){return [mode+'-open.mp3','core.mp3',mode+'-close.mp3'];}
+  var labels={0:'Opening',1:'Your vision',2:'Closing'};
+  function loadStep(){
+    audio.src=queue[idx];
+    status.textContent=labels[idx];
+  }
+  function playStep(){
+    var p=audio.play();
+    if(p&&p.catch)p.catch(function(){status.textContent='Tap Play to start';playing=false;go.textContent='Play'});
+  }
+  function begin(){
+    queue=build();idx=0;started=true;loadStep();playing=true;go.textContent='Pause';keepAwake();playStep();
+  }
+  go.addEventListener('click',function(){
+    if(!started){begin();return;}
+    if(playing){audio.pause();clearTimeout(gapTimer);playing=false;go.textContent='Resume';status.textContent='Paused';}
+    else{playing=true;go.textContent='Pause';status.textContent=labels[idx];if(audio.ended||!audio.src){advance();}else{playStep();}}
+  });
+  function hardStop(){
+    clearTimeout(gapTimer);audio.pause();audio.removeAttribute('src');audio.load();
+    started=false;playing=false;idx=0;prog.style.width='0';go.textContent='Play';status.textContent='Ready';
+  }
+  stopB.addEventListener('click',hardStop);
+  function advance(){
+    idx++;
+    if(idx>=queue.length){
+      started=false;playing=false;go.textContent='Play';status.textContent=mode==='night'?'Good night':'Let’s go';prog.style.width='100%';return;
+    }
+    gapTimer=setTimeout(function(){if(!playing)return;loadStep();playStep();},idx===1?1500:2000);
+    status.textContent='…';
+  }
+  audio.addEventListener('ended',function(){if(playing)advance();});
+  audio.addEventListener('timeupdate',function(){
+    if(!audio.duration)return;
+    var total=queue.length,seg=100/total;
+    prog.style.width=(idx*seg+(audio.currentTime/audio.duration)*seg)+'%';
+  });
+
+  /* dim toggle: double-tap the clock */
+  var last=0;
+  document.querySelector('.clock').addEventListener('click',function(){
+    var n=Date.now();if(n-last<350){document.getElementById('app').classList.toggle('dim');}last=n;
+  });
+
+  /* chart: works when hosted outside the preview sandbox */
+  var shown=false;
+  function fb(){if(!shown){$('fallback').style.display='flex';}}
+  try{
+    var box=$('chart');
+    var inner=document.createElement('div');inner.className='tradingview-widget-container';
+    inner.style.cssText='height:100%;width:100%';
+    var w=document.createElement('div');w.className='tradingview-widget-container__widget';w.style.cssText='height:100%;width:100%';
+    inner.appendChild(w);
+    var s=document.createElement('script');
+    s.src='https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
+    s.async=true;
+    s.text=JSON.stringify({autosize:true,symbol:'CME_MINI:NQ1!',interval:'5',timezone:'America/Phoenix',theme:'dark',style:'1',locale:'en',allow_symbol_change:true,hide_side_toolbar:true,hide_top_toolbar:false,support_host:'https://www.tradingview.com'});
+    s.onload=function(){shown=true;};
+    s.onerror=fb;
+    inner.appendChild(s);box.appendChild(inner);
+    setTimeout(function(){if(!box.querySelector('iframe'))fb();},4000);
+  }catch(e){fb();}
+})();
+</script>
+</body>
+</html>
