@@ -157,7 +157,7 @@ body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-i
     var s=document.createElement('script');
     s.src='https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
     s.async=true;
-    s.text=JSON.stringify({autosize:true,symbol:'CME_MINI:NQ1!',interval:'5',timezone:'America/Phoenix',theme:'dark',style:'1',locale:'en',allow_symbol_change:true,hide_side_toolbar:true,hide_top_toolbar:false,support_host:'https://www.tradingview.com'});
+    s.text=JSON.stringify({autosize:true,symbol:'OANDA:NAS100USD',interval:'15',timezone:'America/Phoenix',theme:'dark',style:'1',locale:'en',allow_symbol_change:true,hide_side_toolbar:true,hide_top_toolbar:false,support_host:'https://www.tradingview.com'});
     s.onload=function(){shown=true;};
     s.onerror=fb;
     inner.appendChild(s);box.appendChild(inner);
